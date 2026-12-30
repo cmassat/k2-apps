@@ -1,0 +1,7 @@
+build/
+upstream/
+*.o
+*.pgz
+*.map
+*.lst
+*.log

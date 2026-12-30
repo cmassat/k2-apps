@@ -1,0 +1,267 @@
+/*  File-Open Dialog Box
+
+    Part of FreeDOS Edit
+
+*/
+
+/* I N C L U D E S /////////////////////////////////////////////////////// */
+
+#include "dflat.h"
+
+/* G L O B A L S ///////////////////////////////////////////////////////// */
+
+static char FileSpec[MAXFILE], SrchSpec[MAXFILE], FileName[MAXFILE];
+static char SelectedPath[MAXPATH];
+extern DBOX FileOpen, SaveAs;
+
+/* P R O T O T Y P E S /////////////////////////////////////////////////// */
+
+static BOOL DlgFileOpen(char *, char *, char *, DBOX *);
+static int DlgFnOpen(WINDOW, MESSAGE, PARAM, PARAM);
+static void InitDlgBox(WINDOW);
+#ifdef STRIPPATH
+static void StripPath(char *);
+#endif
+static BOOL IncompleteFilename(char *);
+BOOL BuildFileList(WINDOW, char *);
+void BuildDirectoryList(WINDOW);
+void BuildDriveList(WINDOW);
+void BuildPathDisplay(WINDOW);
+
+/* F U N C T I O N S ///////////////////////////////////////////////////// */
+
+BOOL OpenFileDialogBox(char *Fspec, char *Fname)
+{
+    return DlgFileOpen(Fspec, Fspec, Fname, &FileOpen);
+}
+
+/* Save as Dialog Box */
+BOOL SaveAsDialogBox(char *Fspec, char *Sspec, char *Fname)
+{
+    return DlgFileOpen(Fspec, Sspec ? Sspec : Fspec, Fname, &SaveAs);
+}
+
+/* Generic File Open */
+static BOOL DlgFileOpen(char *Fspec, char *Sspec, char *Fname, DBOX *db)
+{
+    BOOL rtn;
+
+    strncpy(FileSpec, Fspec, MAXFILE - 1);
+    FileSpec[MAXFILE - 1] = '\0';
+    strncpy(SrchSpec, Sspec, MAXFILE - 1);
+    SrchSpec[MAXFILE - 1] = '\0';
+    if ((rtn = DialogBox(NULL, db, TRUE, DlgFnOpen)) != FALSE)
+        strcpy(Fname, SelectedPath);
+
+    return rtn;
+
+}
+
+/* Process dialog box messages */
+static int DlgFnOpen(WINDOW wnd,MESSAGE msg,PARAM p1,PARAM p2)
+{
+    switch (msg)
+        {
+        case CREATE_WINDOW:
+            {
+            int rtn = DefaultWndProc(wnd, msg, p1, p2);
+            DBOX *db = wnd->extension;
+            WINDOW cwnd = ControlWindow(db, ID_FILENAME);
+            SendMessage(cwnd, SETTEXTLENGTH, 64, 0);
+            return rtn;
+            }
+        case INITIATE_DIALOG:
+            InitDlgBox(wnd);
+            break;
+        case COMMAND:
+            switch ((int) p1)
+                {
+                case ID_OK:
+                    {
+                    if ((int)p2 == 0)
+                        {
+                        char fn[MAXPATH+1];
+                        char *name, *sep, *cp;
+                        size_t len;
+
+                        fn[0] = 0;
+                        GetItemText(wnd, ID_FILENAME, fn, MAXPATH);
+                        for (cp = fn; *cp; cp++)
+                            if (*cp == '\\') *cp = '/';
+                        name = fn[0] && fn[1] == ':' ? fn + 2 : fn;
+                        sep = strrchr(name, '/');
+                        if (sep)
+                            name = sep + 1;
+                        if (strlen(name) >= sizeof(((K2DirEntry *)0)->name)) {
+                            ErrorMessage("Filename exceeds 52 characters.");
+                            return TRUE;
+                        }
+                        strcpy(FileName, name);
+                        if (sep) {
+                            sep[1] = 0;
+                            if (chdir(fn)) {
+                                ErrorMessage("Cannot open that directory.");
+                                return TRUE;
+                            }
+                            BuildPathDisplay(wnd);
+                        }
+                        getcwd(SelectedPath, sizeof(SelectedPath));
+                        len = strlen(SelectedPath);
+                        if (len + (len > 1) + strlen(FileName) >= MAXPATH) {
+                            ErrorMessage("File path is too long.");
+                            return TRUE;
+                        }
+                        if (len > 1)
+                            strcat(SelectedPath, "/");
+                        strcat(SelectedPath, FileName);
+                    	if (IncompleteFilename(FileName))
+                            {
+                            /* --- no file name yet --- */
+                            DBOX *db = wnd->extension;
+                            WINDOW cwnd = ControlWindow(db, ID_FILENAME);
+
+                            strcpy(FileSpec, FileName);
+                            strcpy(SrchSpec, FileName);
+                            InitDlgBox(wnd);
+                            SendMessage(cwnd, SETFOCUS, TRUE, 0);
+                            return TRUE;
+                            }
+
+                        }
+
+                    break;
+                    }
+                case ID_FILES:
+                    switch ((int) p2)
+                        {
+                        case ENTERFOCUS:
+                        case LB_SELECTION:
+                            /* Selected a different filename */
+                            GetDlgListText(wnd, FileName, ID_FILES);
+                            PutItemText(wnd, ID_FILENAME, FileName);
+                            break;
+                        case LB_CHOOSE:
+                            /* ID_OK reads the field, so commit the chosen row first. */
+                            FileName[0] = 0;
+                            GetDlgListText(wnd, FileName, ID_FILES);
+                            if (!FileName[0])
+                                return TRUE;
+                            PutItemText(wnd, ID_FILENAME, FileName);
+                            SendMessage(wnd, COMMAND, ID_OK, 0);
+                            break;
+                        default:
+                            break;
+
+                        }
+                    return TRUE;
+                case ID_DIRECTORY:
+                    switch ((int) p2)
+                        {
+                        case ENTERFOCUS:
+                            PutItemText(wnd, ID_FILENAME, FileSpec);
+                            break;
+                    	case LB_CHOOSE:
+                            {
+                            /* Choose dir */
+                            char dd[MAXFILE];
+                            dd[0] = 0;
+
+                            GetDlgListText(wnd, dd, ID_DIRECTORY);
+                            if (chdir(dd)) {
+                                ErrorMessage("Cannot open that directory.");
+                                return TRUE;
+                            }
+                            InitDlgBox(wnd);
+                            SendMessage(wnd, COMMAND, ID_OK, 0);
+                            break;
+	                    }
+
+                        default:
+                            break;
+
+                        }
+                    return TRUE;
+
+                case ID_DRIVE:
+                    switch ((int) p2)
+                        {
+                        case ENTERFOCUS:
+                            PutItemText(wnd, ID_FILENAME, FileSpec);
+                            break;
+                    	case LB_CHOOSE:
+                            {
+                            /* Choose dir */
+                            char dr[15];
+                            GetDlgListText(wnd, dr, ID_DRIVE);
+                            InitDlgBox(wnd);
+                            SendMessage(wnd, COMMAND, ID_OK, 0);
+	                    }
+                        default:
+                            break;
+
+                        }
+                    return TRUE;
+
+                default:
+                    break;
+                }
+        default:
+            break;
+
+        }
+
+    return DefaultWndProc(wnd, msg, p1, p2);
+
+}
+
+/* Initialize the dialog box */
+static void InitDlgBox(WINDOW wnd)
+{
+    if (*FileSpec)
+        PutItemText(wnd, ID_FILENAME, FileSpec);
+
+    BuildPathDisplay(wnd);
+    if (BuildFileList(wnd, SrchSpec))
+        BuildDirectoryList(wnd);
+
+    BuildDriveList(wnd);
+}
+
+/* Strip the drive and path information from a file spec */
+#ifdef STRIPPATH /* normally not used... */
+static void StripPath(char *filespec)
+{
+    char *cp, *cp1;
+
+    cp = strchr(filespec, ':');
+    if (cp != NULL)
+        cp++;
+    else
+        cp = filespec;
+
+    while (TRUE)
+        {
+        cp1 = strchr(cp, '\\');
+        if (cp1 == NULL)
+            break;
+
+        cp = cp1+1;
+        }
+
+    strcpy(filespec, cp);
+
+}
+#endif
+
+static BOOL IncompleteFilename(char *s)
+{
+    int lc = strlen(s) - 1;
+
+    if (strchr(s, '?') || strchr(s, '*') || !*s)
+        return TRUE;
+
+    if (*(s + lc) == ':' || *(s + lc) == '\\' || *(s + lc) == '/')
+        return TRUE;
+
+    return FALSE;
+}

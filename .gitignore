@@ -1,0 +1,15 @@
+# Asset directories (large binary image/font files)
+assets/
+
+# Build output directories
+build/
+
+# Local-only scripts (build, tests and tools; kept out of the repo)
+edit/build.sh
+edit/tools/
+file_manager/build.sh
+paint/build.sh
+paint/tests/
+print_happens/build.sh
+print_happens/tests/
+print_happens/tools/
