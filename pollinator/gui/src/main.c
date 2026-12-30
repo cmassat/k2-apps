@@ -47,6 +47,8 @@
 #define PORT_W 96
 #define SEND_X 648
 #define SEND_W 128
+#define CLOSE_X (WIN_W - PAD - 96)
+#define CLOSE_W 96
 
 #define PATHBAR_Y 64
 #define PATHBAR_H 36
@@ -175,6 +177,52 @@ static int entry_compare(const void *a, const void *b)
 #else
     return strcasecmp(ea->name, eb->name);
 #endif
+}
+
+/* Path helpers. Windows paths use "\", POSIX uses "/"; Win32 also accepts
+   "/", but keeping the native separator makes go_up() and the root check
+   work on both. */
+#ifdef _WIN32
+#define PATH_SEP '\\'
+
+static int is_path_sep(char c)
+{
+    return c == '\\' || c == '/';
+}
+
+/* True for "Z:", "Z:\", "Z:/" - the top of a drive, no parent. */
+static int is_drive_root(const char *p)
+{
+    size_t n = strlen(p);
+    if (n < 2 || n > 3 || p[1] != ':')
+        return 0;
+    if (n == 3 && !is_path_sep(p[2]))
+        return 0;
+    return (p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z');
+}
+#else
+#define PATH_SEP '/'
+
+static int is_path_sep(char c)
+{
+    return c == '/';
+}
+
+static int is_drive_root(const char *p)
+{
+    return strcmp(p, "/") == 0;
+}
+#endif
+
+/* Join dir and name with the platform separator; dirs that already end in
+   a separator (including the roots "/" and "Z:\") are not doubled up. */
+static void path_join(char *dst, size_t dstlen, const char *dir, const char *name)
+{
+    size_t dlen = strlen(dir);
+    if (dlen == 0 || is_path_sep(dir[dlen - 1]))
+        snprintf(dst, dstlen, "%s%s", dir, name);
+    else
+        snprintf(dst, dstlen, "%s%c%s", dir, PATH_SEP, name);
 }
 
 static int list_directory(const char *path, Entry *entries, int max)
@@ -401,24 +449,33 @@ static void reload_entries(Gui *gui)
 static void open_directory(Gui *gui, const char *name)
 {
     char next[MAX_PATH_LEN];
-    if (strcmp(gui->directory, "/") == 0)
-        snprintf(next, sizeof(next), "/%s", name);
-    else
-        snprintf(next, sizeof(next), "%s/%s", gui->directory, name);
+    path_join(next, sizeof(next), gui->directory, name);
     snprintf(gui->directory, sizeof(gui->directory), "%s", next);
     reload_entries(gui);
 }
 
 static void go_up(Gui *gui)
 {
-    char *slash = strrchr(gui->directory, '/');
-    if (!slash)
-        return;
-    if (slash == gui->directory) {
-        gui->directory[1] = 0; /* now "/" */
-    } else {
-        *slash = 0;
+    char *sep = NULL;
+    for (char *p = gui->directory; *p; p++) {
+        if (is_path_sep(*p))
+            sep = p;
     }
+    if (!sep)
+        return;
+    *sep = 0;
+#ifdef _WIN32
+    if (is_drive_root(gui->directory)) {
+        size_t len = strlen(gui->directory);
+        gui->directory[len] = '\\'; /* "Z:" -> "Z:\"; no parent above a drive root */
+        gui->directory[len + 1] = 0;
+    }
+#else
+    if (gui->directory[0] == 0) {
+        gui->directory[0] = '/'; /* "/foo" -> "/" (the tail must go too) */
+        gui->directory[1] = 0;
+    }
+#endif
     reload_entries(gui);
 }
 
@@ -492,7 +549,7 @@ static void start_send(Gui *gui)
     }
 
     char path[MAX_PATH_LEN];
-    snprintf(path, sizeof(path), "%s/%s", gui->directory, entry->name);
+    path_join(path, sizeof(path), gui->directory, entry->name);
 
     char name_err[128];
     if (pollinator_check_name(entry->name, name_err, sizeof(name_err)) != 0) {
@@ -565,6 +622,8 @@ static void handle_click(Gui *gui, float mx, float my)
         } else if (point_in((int)mx, (int)my, SEND_X, TOP_Y, SEND_W, FIELD_H)) {
             gui->focus = -1;
             start_send(gui);
+        } else if (point_in((int)mx, (int)my, CLOSE_X, TOP_Y, CLOSE_W, FIELD_H)) {
+            g_running = 0;
         } else {
             gui->focus = -1;
         }
@@ -702,9 +761,10 @@ static void render(Gui *gui)
     SDL_UnlockMutex(gui->xfer.lock);
     draw_button(gui, SEND_X, TOP_Y, SEND_W, FIELD_H,
                 busy ? "SENDING" : "SEND", !busy);
+    draw_button(gui, CLOSE_X, TOP_Y, CLOSE_W, FIELD_H, "CLOSE", 1);
 
     /* Path bar. */
-    draw_button(gui, PAD, PATHBAR_Y, UP_W, PATHBAR_H, "UP", 0);
+    draw_button(gui, PAD, PATHBAR_Y, UP_W, PATHBAR_H, "UP", 1);
     pen_begin(&pen, gui, COL_DIM_R, COL_DIM_G, COL_DIM_B);
     pen_text_clip(&pen, PAD + UP_W + 12, PATHBAR_Y + 2,
                   WIN_W - PAD * 2 - UP_W - 12, gui->directory);
