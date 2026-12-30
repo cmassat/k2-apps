@@ -144,7 +144,11 @@ static int platform_file_size(const char *path, uint64_t *size)
     struct _stati64 info;
     if (_wstati64(wide, &info) != 0)
         return -1;
+#ifdef _MSC_VER
     *size = (uint64_t)info._st_size;
+#else
+    *size = (uint64_t)info.st_size; /* mingw-w64 names it without the underscore */
+#endif
 #else
     struct stat info;
     if (stat(path, &info) != 0)

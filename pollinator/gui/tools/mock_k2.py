@@ -39,8 +39,14 @@ def main():
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", args.port))
     server.listen(1)
+    server.settimeout(30)  # don't hang forever if no sender ever connects
     print("listening", flush=True)
-    peer, _ = server.accept()
+    try:
+        peer, _ = server.accept()
+    except socket.timeout:
+        print("no sender connected within 30s", file=sys.stderr, flush=True)
+        server.close()
+        return 1
 
     try:
         if recv_exact(peer, 1) != b"?":

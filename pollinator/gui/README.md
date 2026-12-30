@@ -51,6 +51,17 @@ cmake --build build --config Release
 build\Release\pollinator-gui.exe
 ```
 
+Cross-compiling from Linux also works with mingw-w64 plus SDL3 for mingw:
+
+```sh
+cmake -S . -B build-win -DCMAKE_SYSTEM_NAME=Windows \
+      -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
+      -DCMAKE_PREFIX_PATH=/usr/x86_64-w64-mingw32/sys-root/mingw
+cmake --build build-win
+```
+
+Ship `SDL3.dll` (from the mingw `bin/` directory) next to the exe.
+
 On Windows the app builds without a console window; the `--send` mode below
 opens its own console so scripted transfers still show progress.
 

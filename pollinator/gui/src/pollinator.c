@@ -163,11 +163,11 @@ static void set_receive_timeout(socket_t sock, unsigned ms)
 #endif
 }
 
-static int tcp_connect(const char *ip, int port, char *err, size_t errlen)
+static socket_t tcp_connect(const char *ip, int port, char *err, size_t errlen)
 {
     struct addrinfo hints, *result = NULL;
     char service[16];
-    int sock = POLLINATOR_INVALID_SOCKET;
+    socket_t sock = POLLINATOR_INVALID_SOCKET;
 
     snprintf(service, sizeof(service), "%d", port);
     memset(&hints, 0, sizeof(hints));
