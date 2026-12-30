@@ -4,6 +4,9 @@ assets/
 # Build output directories
 build/
 
+# Unreferenced photos in the pollinator docs (kept on disk, out of the repo)
+pollinator/screenshots/*.jpg
+
 # Local-only scripts (build, tests and tools; kept out of the repo)
 edit/build.sh
 edit/tools/
