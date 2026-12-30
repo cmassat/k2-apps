@@ -237,7 +237,7 @@ typedef struct {
     SDL_Renderer *renderer;
 
     char directory[MAX_PATH_LEN];
-    Entry entries[MAX_ENTRIES];
+    Entry *entries; /* heap: 8192 entries would overflow a 1 MB stack */
     int entry_count;
     int selected;
     int scroll;
@@ -924,6 +924,11 @@ static int render_test(int argc, char **argv)
     memset(&gui, 0, sizeof(gui));
     gui.focus = 0;
     gui.visible_rows = LIST_H / ROW_H;
+    gui.entries = (Entry *)calloc((size_t)MAX_ENTRIES, sizeof(Entry));
+    if (!gui.entries) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
     snprintf(gui.address, sizeof(gui.address), "192.168.68.110");
     snprintf(gui.port, sizeof(gui.port), "%d", POLLINATOR_DEFAULT_PORT);
     gui.xfer.lock = SDL_CreateMutex();
@@ -942,6 +947,7 @@ static int render_test(int argc, char **argv)
         SDL_CreateSurface(WIN_W, WIN_H, SDL_PIXELFORMAT_RGBA32);
     if (!surface) {
         fprintf(stderr, "SDL_CreateSurface failed: %s\n", SDL_GetError());
+        free(gui.entries);
         SDL_DestroyMutex(gui.xfer.lock);
         SDL_Quit();
         return 1;
@@ -949,6 +955,7 @@ static int render_test(int argc, char **argv)
     gui.renderer = SDL_CreateSoftwareRenderer(surface);
     if (!gui.renderer) {
         fprintf(stderr, "SDL_CreateSoftwareRenderer failed: %s\n", SDL_GetError());
+        free(gui.entries);
         SDL_DestroySurface(surface);
         SDL_DestroyMutex(gui.xfer.lock);
         SDL_Quit();
@@ -959,6 +966,7 @@ static int render_test(int argc, char **argv)
     printf(rc == 0 ? "wrote %s\n" : "cannot write %s\n", argv[2]);
     SDL_DestroyRenderer(gui.renderer);
     SDL_DestroySurface(surface);
+    free(gui.entries);
     SDL_DestroyMutex(gui.xfer.lock);
     SDL_Quit();
     return rc == 0 ? 0 : 1;
@@ -993,23 +1001,31 @@ int main(int argc, char **argv)
     gui.selected = -1;
     gui.focus = 0;
     gui.visible_rows = LIST_H / ROW_H;
+    gui.entries = (Entry *)calloc((size_t)MAX_ENTRIES, sizeof(Entry));
+    if (!gui.entries) {
+        fprintf(stderr, "out of memory\n");
+        return 1;
+    }
     snprintf(gui.address, sizeof(gui.address), "192.168.68.110");
     snprintf(gui.port, sizeof(gui.port), "%d", POLLINATOR_DEFAULT_PORT);
     gui.xfer.lock = SDL_CreateMutex();
     if (!gui.xfer.lock) {
         fprintf(stderr, "SDL_CreateMutex failed: %s\n", SDL_GetError());
+        free(gui.entries);
         return 1;
     }
 
     gui.window = SDL_CreateWindow("Pollinator Sender", WIN_W, WIN_H, 0);
     if (!gui.window) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        free(gui.entries);
         SDL_DestroyMutex(gui.xfer.lock);
         return 1;
     }
     gui.renderer = SDL_CreateRenderer(gui.window, NULL);
     if (!gui.renderer) {
         fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        free(gui.entries);
         SDL_DestroyWindow(gui.window);
         SDL_DestroyMutex(gui.xfer.lock);
         return 1;
@@ -1067,6 +1083,7 @@ int main(int argc, char **argv)
 
     SDL_DestroyRenderer(gui.renderer);
     SDL_DestroyWindow(gui.window);
+    free(gui.entries);
     SDL_DestroyMutex(gui.xfer.lock);
     SDL_Quit();
     return 0;
